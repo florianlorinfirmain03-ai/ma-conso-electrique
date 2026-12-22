@@ -2988,9 +2988,13 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
           clearTimeout(lent); document.body.classList.add("lanceur");
           var raison = e && e.api ? e.message : "la passerelle ne répond pas (réglage « Qui a accès » ou déploiement)";
           document.getElementById("app").innerHTML = '<div class="lc"><div class="lc-icone">⚡</div><h1>Connexion impossible</h1><p>Tes données sont bien dans ton Drive, mais l’appli n’arrive pas à les lire.</p>' +
-            '<div class="lc-boite"><p style="margin:0 0 6px"><b>Raison :</b> ' + esc(raison) + '</p><p style="margin:0;font-size:13px">Détail technique : ' + esc(String(e && e.message || e)) + '</p></div>' +
+            '<div class="lc-boite"><p style="margin:0 0 6px"><b>Raison :</b> ' + esc(raison) + '</p><p style="margin:0;font-size:13px">Détail technique : ' + esc(String(e && e.message || e)) + '</p>' +
+            '<p style="margin:6px 0 0;font-size:13px">Déploiement utilisé : <b>' + esc(API.id.slice(0, 10) + "…" + API.id.slice(-6)) + '</b> (' + API.id.length + ' caractères)</p><p id="lcPing" style="margin:6px 0 0;font-size:13px">Test de connexion en cours…</p></div>' +
             '<div class="lc-liens"><button class="btn plein" id="lcRe">Réessayer</button><button class="btn" id="lcLien2">Changer de lien</button></div></div>';
           document.getElementById("lcRe").onclick = function () { location.reload(); };
+          fetch("https://script.google.com/macros/s/" + API.id + "/exec?ping=1").then(function (r) { return r.json(); })
+            .then(function (o) { document.getElementById("lcPing").innerHTML = o.ok ? (o.cles ? "Test : le déploiement répond bien. Touche « Changer de lien » et rouvre la version plein écran depuis le Profil." : "Test : le déploiement répond, mais les clés n’existent pas encore : ouvre ton appli habituelle (Profil) une fois.") : "Test : réponse inattendue."; })
+            .catch(function () { document.getElementById("lcPing").innerHTML = "Test : <b>ce déploiement ne répond pas</b>. Vérifie qu’il est réglé sur « Moi » et « Tout le monde », et que l’identifiant ci-dessus correspond à son adresse."; });
           document.getElementById("lcLien2").onclick = function () { oublierApi(); ecranInstallation(); };
           return;
         }
