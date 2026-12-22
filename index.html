@@ -2947,6 +2947,17 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
         if (!document.querySelector(".panneau.ouvert")) { rendre(); if (affiche) window.scrollTo(0, y); } }
       catch (e) {
         if (e && e.api && /Lien non valide|non activée/.test(e.message)) { clearTimeout(lent); oublierApi(); ecranInstallation("Ce lien ne fonctionne plus : colle ton nouveau lien d’installation."); return; }
+        if (stock.api && !affiche) {
+          // version plein écran : on montre la vraie raison au lieu d'une appli vide
+          clearTimeout(lent); document.body.classList.add("lanceur");
+          var raison = e && e.api ? e.message : "la passerelle ne répond pas (réglage « Qui a accès » ou déploiement)";
+          document.getElementById("app").innerHTML = '<div class="lc"><div class="lc-icone">⚡</div><h1>Connexion impossible</h1><p>Tes données sont bien dans ton Drive, mais l’appli n’arrive pas à les lire.</p>' +
+            '<div class="lc-boite"><p style="margin:0 0 6px"><b>Raison :</b> ' + esc(raison) + '</p><p style="margin:0;font-size:13px">Détail technique : ' + esc(String(e && e.message || e)) + '</p></div>' +
+            '<div class="lc-liens"><button class="btn plein" id="lcRe">Réessayer</button><button class="btn" id="lcLien2">Changer de lien</button></div></div>';
+          document.getElementById("lcRe").onclick = function () { location.reload(); };
+          document.getElementById("lcLien2").onclick = function () { oublierApi(); ecranInstallation(); };
+          return;
+        }
         if (!affiche) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); rendre(); } else toast("Connexion à Google impossible, données affichées hors ligne"); }
       clearTimeout(lent);
     } else {
