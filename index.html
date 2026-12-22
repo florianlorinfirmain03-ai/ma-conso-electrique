@@ -1035,7 +1035,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     stock.supprimer = function (ids) { var d = {}; ids.forEach(function (id) { d[id] = null; }); return stock.ecrireLot(d); };
   }
 
-  var LOG = { liste: [], actif: "L1" }, CFG = {}, VU = {}, CTX = { role: "proprietaire" };
+  var LOG = { liste: [], actif: "L1" }, CFG = {}, VU = {}, PE = {}, CTX = { role: "proprietaire" };
   function lecture() { return CTX.role === "lecture"; }
   function pref(id, lid) { return (lid || S.lid) + "__" + id; }
   function logement(lid) { return LOG.liste.filter(function (l) { return l.id === (lid || S.lid); })[0] || { id: lid || S.lid, nom: "Mon logement" }; }
@@ -1056,14 +1056,14 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     if (!donnees && stock.type === "drive") { try { localStorage.setItem(CACHE, JSON.stringify({ r: r, ctx: CTX })); } catch (e) { /* cache facultatif */ } }
     // Migration des anciennes versions (un seul logement, documents sans préfixe)
     if (!r.logements) {
-      var lot = {}, ids = Object.keys(r).filter(function (k) { return k.indexOf("__") < 0 && k !== "config" && k !== "vu"; });
+      var lot = {}, ids = Object.keys(r).filter(function (k) { return k.indexOf("__") < 0 && k !== "config" && k !== "vu" && k !== "pleinEcran"; });
       if (r.mois) { Object.keys(r.mois).forEach(function (k) { r[k] = { jours: r.mois[k] }; }); ids.push.apply(ids, Object.keys(r.mois)); }
       r.logements = { liste: [{ id: "L1", nom: "Mon logement", ville: "", debut: "", fin: "" }], actif: "L1" };
       ids.forEach(function (k) { if (k === "mois") { lot.mois = null; return; } r["L1__" + k] = r[k]; lot["L1__" + k] = r[k]; lot[k] = null; delete r[k]; });
       lot.logements = r.logements;
       if (!lecture() && ids.length) { try { await stock.ecrireLot(lot); } catch (e) { /* on réessaiera */ } }
     }
-    LOG = r.logements; CFG = r.config || {}; VU = r.vu || {};
+    LOG = r.logements; CFG = r.config || {}; VU = r.vu || {}; PE = r.pleinEcran || {};
     S.L = {};
     LOG.liste.forEach(function (l) {
       var L = { jours: {}, reglages: completer(r[l.id + "__reglages"]), factures: ((r[l.id + "__factures"] || {}).liste) || [], remb: ((r[l.id + "__remboursements"] || {}).liste) || [], meteo: r[l.id + "__meteo"] || null };
@@ -2645,6 +2645,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       var autre = p.personnes.filter(function (x) { return x.email && x.email !== CTX.email; })[0];
       html += '<div class="bloc l6"><h3>Donner accès à quelqu’un</h3><p class="sous">La personne voit tout (tableau de bord, factures, comptes) mais ne peut rien modifier. Elle se connecte avec son compte Google.</p>' +
         '<div class="ligne"><input type="text" id="invEmail" placeholder="adresse@gmail.com" value="' + esc(autre ? autre.email : "") + '" style="flex:1;min-width:200px"><button class="btn plein" id="invOk">Donner l’accès</button></div><div id="invRes"></div></div>';
+      html += blocPleinEcran();
       var au = CFG.auto || {};
       html += '<div class="bloc l12"><h3>Relevés automatiques <span class="pastille">facultatif</span></h3><p class="sous">Plus besoin d’importer : chaque matin, l’application récupère la veille directement auprès d’Enedis, grâce au service gratuit Conso API.</p>' +
         '<p class="note" style="margin-bottom:12px">1. Va sur <a href="https://conso.boris.sh" target="_blank" rel="noopener">conso.boris.sh</a>, clique sur « Donner mon consentement » et connecte-toi à ton compte Enedis. 2. Copie le token affiché à la fin et colle-le ci-dessous. 3. Vérifie que ton numéro de PDL est bien renseigné dans l’onglet Contrat. Conso API est un service indépendant, créé par un développeur : tes relevés transitent par lui. Il bloque les utilisateurs trop gourmands : l’application se limite à 3 appels par jour et garde l’import EDF pour l’historique.</p>' +
@@ -2717,6 +2718,21 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
         } catch (e) { toast("Partage impossible : " + (e.message || e)); }
         fin();
       };
+      var peOk = document.getElementById("peOk");
+      if (peOk) peOk.onclick = async function () {
+        var u = document.getElementById("peUrl").value.trim(), pg = document.getElementById("pePage").value.trim();
+        if (u && !idDeploiement(u)) { toast("L’adresse du déploiement doit contenir /macros/s/…/exec"); return; }
+        PE = { url: u, page: pg };
+        try { await stock.ecrire("pleinEcran", PE); await coche(peOk); toast("Enregistré"); } catch (e) { toast("Enregistrement impossible"); }
+        rendre();
+      };
+      var peC = document.getElementById("peCopie");
+      if (peC) peC.onclick = function () { var i = document.getElementById("peLisa"); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand("copy"); } toast("Lien copié"); };
+      var peK = document.getElementById("peCles");
+      if (peK) peK.onclick = async function () {
+        if (!confirm("Créer de nouvelles clés ? Les liens actuels (le tien et celui de Lisa) ne marcheront plus.")) return;
+        try { CTX.cles = await stock.appel("changerCles"); toast("Nouvelles clés créées : réinstalle l’appli plein écran"); rendre(); } catch (e) { toast("Échec : " + (e.message || e)); }
+      };
       document.getElementById("tokOk").onclick = async function () {
         var t = document.getElementById("tok").value.trim(); if (!t) { toast("Colle d’abord ton token"); return; }
         try { await stock.appel("enregistrerToken", t); CTX.auto = true; toast("Token enregistré"); rendre(); } catch (e) { toast("Échec : " + (e.message || e)); }
@@ -2741,6 +2757,26 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       };
     };
     return html;
+  }
+  /* Appli plein écran : prépare les liens d'installation (version GitHub) */
+  var PAGE_DEFAUT = "";
+  function idDeploiement(u) { var m = String(u || "").match(/\/macros\/s\/([A-Za-z0-9_-]{20,})/); return m ? m[1] : ""; }
+  function liensPleinEcran() {
+    var page = (PE.page || PAGE_DEFAUT || "").trim(), id = idDeploiement(PE.url), k = CTX.cles || {};
+    if (!page || !id || !k.proprio) return null;
+    if (!/\/$/.test(page) && !/\.html?$/.test(page)) page += "/";
+    return { moi: page + "#" + id + "~" + k.proprio, lisa: page + "#" + id + "~" + k.lecture };
+  }
+  function blocPleinEcran() {
+    var L = liensPleinEcran();
+    return '<div class="bloc l12"><h3>Appli plein écran (iPhone)</h3><p class="sous">Pour ouvrir l’appli depuis ta page GitHub, en plein écran et sans le bandeau de Google.</p>' +
+      '<p class="note" style="margin-bottom:12px">1. Dans Apps Script : <b>Déployer → Nouveau déploiement → Application Web</b>, avec Exécuter en tant que <b>Moi</b> et Accès <b>Tout le monde</b>. 2. Copie l’adresse de ce nouveau déploiement et colle-la ci-dessous. 3. Sur l’iPhone, ouvre cette page Profil et touche <b>Ouvrir la version plein écran</b>, puis Partager → Sur l’écran d’accueil.</p>' +
+      '<div class="champs">' + champ("peUrl", "Adresse du 2e déploiement (Moi / Tout le monde)", "text", PE.url || "", "Elle finit par /exec", null, true) + champ("pePage", "Adresse de ta page GitHub", "text", PE.page || PAGE_DEFAUT, "ex. https://pseudo.github.io/Conso/", null, true) + '</div>' +
+      '<div class="ligne" style="margin-top:10px"><button class="btn" id="peOk">Enregistrer</button></div>' +
+      (L ? '<div class="ligne" style="margin-top:14px"><a class="btn plein" target="_top" href="' + esc(L.moi) + '">Ouvrir la version plein écran</a></div>' +
+        '<p class="note" style="margin-top:10px">Lien pour Lisa (lecture seule), à lui envoyer en message privé :</p><div class="ligne"><input type="text" id="peLisa" readonly value="' + esc(L.lisa) + '" style="flex:1;min-width:200px"><button class="btn" id="peCopie">Copier</button></div>' +
+        '<p class="note">Ces liens contiennent une clé secrète : ne les publie pas. <button class="btn lien danger" id="peCles">Changer les clés</button> rend les anciens liens inutilisables.</p>'
+        : '<p class="note" style="margin-top:10px">Les liens apparaîtront ici une fois les deux adresses enregistrées.</p>') + '</div>';
   }
   function lignePers(p) {
     return '<div class="ligne pers-ligne"><input type="text" data-k="nom" placeholder="Prénom" value="' + esc(p.nom || "") + '" style="width:150px"><input type="text" data-k="email" placeholder="e-mail (facultatif)" value="' + esc(p.email || "") + '" style="width:220px"> part <input type="number" data-k="part" min="0" step="0.5" value="' + (p.part != null ? p.part : 1) + '" style="width:76px">' +
@@ -2894,7 +2930,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     var app = document.getElementById("app");
     document.body.classList.add("lanceur");
     var tete = '<div class="lc"><div class="lc-icone">⚡</div><h1>Ma consommation électrique</h1>';
-    app.innerHTML = tete + '<p>' + (message || "Première ouverture sur cet appareil") + '</p><form class="lc-boite" id="lcForm"><p style="margin:0">Colle ton <b>lien d’installation</b> (il ressemble à <b>AKfy…~3f9a…</b>).</p>' +
+    app.innerHTML = tete + '<p>' + (message || "Première ouverture sur cet appareil") + '</p><form class="lc-boite" id="lcForm"><p style="margin:0">Ouvre ton appli habituelle, va dans <b>Profil → Appli plein écran</b> et touche <b>Ouvrir la version plein écran</b>. Ou colle ici ton lien d’installation.</p>' +
       '<input id="lcLien" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AKfycb…~…">' +
       '<p class="lc-err" id="lcErr" hidden>Ce lien n’est pas complet : il faut les deux parties, séparées par ~.</p>' +
       '<button class="btn plein lc-plein" type="submit">Valider</button><p style="font-size:12.5px;margin:10px 0 0;text-align:center">À faire une seule fois. Le lien reste sur cet appareil.</p></form></div>';
