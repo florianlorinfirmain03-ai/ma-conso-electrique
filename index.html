@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ma consommation électrique</title>
 <meta name="apple-mobile-web-app-title" content="Ma conso">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -960,7 +963,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     tarifs: [{ debut: "2026-01-01", hpS: 0.25, hcS: 0.20, hpW: 0.20, hcW: 0.17, abo: 15 }],
     plages: [["00:00", "05:00"], ["15:00", "18:00"]], feriesWE: true, budget: null, exemple: true,
     contrat: { fournisseur: "EDF", offre: "", prm: "", ref: "", puissance: null, debut: "", mensualite: null, jourPrelevement: null },
-    profil: { personnes: [{ nom: "Florian", part: 2 }, { nom: "Lisa", part: 1 }], habitants: 2, surface: null, chauffage: "", eauChaude: "Ballon électrique" },
+    profil: { personnes: [{ nom: "Moi", part: 1 }], habitants: 2, surface: null, chauffage: "", eauChaude: "Ballon électrique" },
     offres: [
       { nom: "Option Base", type: "base", prix: 0.20, abo: 13, exemple: true },
       { nom: "Heures creuses classiques", type: "hchp", hp: 0.22, hc: 0.17, abo: 15, plages: [["22:00", "06:00"]], exemple: true }
@@ -981,7 +984,19 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
 
   /** Documents : <logement>__reglages, __factures, __remboursements, __m-AAAA-MM, __meteo ; globaux : logements, config. */
   async function initStock() {
-    if (window.google && google.script && google.script.run) {
+    if (API) {
+      var urlApi = "https://script.google.com/macros/s/" + API.id + "/exec";
+      var appelApi = function (fn, arg) {
+        return fetch(urlApi, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: fn, arg: arg === undefined ? null : arg, cle: API.cle }) })
+          .then(function (r) { return r.json(); })
+          .then(function (o) { if (!o.ok) { var er = new Error(o.err || "Erreur"); er.api = true; throw er; } return o.r; });
+      };
+      stock = {
+        type: "drive", api: true, appel: appelApi,
+        charger: async function () { var t = await appelApi("lireDonnees"); try { return JSON.parse(t || "{}"); } catch (e) { return {}; } },
+        ecrireLot: function (docs) { return appelApi("ecrireDocs", JSON.stringify(docs)); }
+      };
+    } else if (window.google && google.script && google.script.run) {
       var appel = function (fn, arg) {
         return new Promise(function (ok, ko) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ko); if (arg === undefined) r[fn](); else r[fn](arg); });
       };
@@ -1059,7 +1074,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     activer(vue && S.L[vue] ? vue : LOG.actif);
     if (!enCache) await echeancierDeDepart();
   }
-  // Échéancier EDF de Florian (capture du 21/12/2026), posé une seule fois sur le premier logement
+  // Au chargement : les anciennes « factures » de type Mensualité rejoignent l'échéancier, à confirmer
   async function echeancierDeDepart() {
     var R = S.reglages;
     if (!R || lecture() || stock.type !== "drive") return;
@@ -1069,24 +1084,6 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       S.factures = S.factures.filter(function (f) { return mens.indexOf(f) < 0; });
       try { await sauver("factures"); await sauver("reglages"); } catch (e) {}
     }
-    if (S.lid !== LOG.liste[0].id) return;
-    // Mensualité de novembre : ajoutée si elle manque, à confirmer par « Débité ✓ »
-    if (!R.echNov && R.echeancier && R.echeancier.liste && R.echeancier.liste.length) {
-      if (!R.echeancier.liste.some(function (e) { return e.date === "2026-11-30"; })) {
-        R.echeancier.liste.push({ date: "2026-11-30", montant: 90 });
-        R.echeancier.liste.sort(function (a, b) { return a.date.localeCompare(b.date); });
-        if (R.echeancier.valides) delete R.echeancier.valides["2026-11-30"];
-      }
-      R.echNov = true; R.echInit = true;
-      try { await sauver("reglages"); } catch (e) {}
-      return;
-    }
-    if (R.echInit) return;
-    var dates = ["2026-11-30", "2026-12-29", "2027-01-29", "2027-03-01", "2027-03-30", "2027-04-29", "2027-05-31", "2027-06-29", "2027-07-29", "2027-08-30", "2027-09-29"];
-    if (!R.echeancier || !R.echeancier.liste || !R.echeancier.liste.length) R.echeancier = { liste: dates.map(function (d) { return { date: d, montant: 90 }; }), pdf: "", maj: isoDe(aujourdhuiS()), valides: {} };
-    R.echeancier.valides = R.echeancier.valides || {};
-    R.echInit = true; R.echNov = true;
-    try { await sauver("reglages"); } catch (e) {}
   }
   async function sauverMois(cles) {
     sync();
@@ -2633,7 +2630,10 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
           '<td>' + (l.ville ? esc(l.ville) : '<span style="color:var(--doux)">à renseigner</span>') + '</td><td>' + (l.debut ? "depuis le " + fmtIso(l.debut) : "") + (l.fin ? " jusqu’au " + fmtIso(l.fin) : "") + '</td><td class="num">' + n + ' jours</td>' +
           '<td class="num">' + (l.id !== S.lid ? '<button class="btn petit" data-voir="' + esc(l.id) + '">Afficher</button>' : "") + '</td></tr>';
       }).join("") + '</tbody></table></div><button class="btn lien edit" id="ajLog" style="margin-top:8px">+ Nouveau logement (déménagement)</button></div>';
-    if (drive && !lec) {
+    if (drive && CTX.api) {
+      html += '<div class="bloc l12"><h3>Résumé du matin, partage et relevés automatiques</h3><p class="note">Ces réglages se font depuis la version navigateur de l’appli (l’adresse Apps Script). Ils continuent de fonctionner normalement.</p>' +
+        '<button class="btn lien danger" id="apiOublier">Retirer le lien d’installation de cet appareil</button></div>';
+    } else if (drive && !lec) {
       var res = CFG.resume || {}, dests = res.destinataires || [], cands = [];
       if (CTX.email) cands.push({ nom: "Moi", email: CTX.email });
       p.personnes.forEach(function (x) { if (x.email && x.email !== CTX.email) cands.push({ nom: x.nom, email: x.email }); });
@@ -2659,6 +2659,8 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       ({ db: "sauvegardés dans ton compte, visibles par toi seul.", drive: "sauvegardés dans ton Google Drive (fichier « conso-electrique-donnees.json »)." }[stock.type] || "sauvegardés dans ce navigateur uniquement.") + '</p>' +
       '<button class="btn lien danger edit" id="toutSuppr">Supprimer tous les relevés de ce logement</button></div></div>';
     apres.profil = function () {
+      var ao = document.getElementById("apiOublier");
+      if (ao) ao.onclick = function () { if (!confirm("Retirer le lien de cet appareil ? Il faudra le recoller pour rouvrir l’appli.")) return; oublierApi(); location.reload(); };
       var pa = document.getElementById("pAnim");
       if (pa) pa.onchange = function () { try { if (pa.value) localStorage.setItem("conso-anim", pa.value); else localStorage.removeItem("conso-anim"); } catch (e) {} MOUV = pa.value !== "off"; document.documentElement.classList.toggle("calme", !MOUV); etat.anim = true; rendre(); };
       var th = document.getElementById("pTheme");
@@ -2867,54 +2869,52 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     return '<li><span class="ok">Importé</span> ' + esc(r.name) + ' (' + esc(r.source) + ') : ' + parts.join(", ") + '</li>';
   }
 
-  /* =================== Page de lancement (quand l'appli est ouverte depuis GitHub Pages) =================== */
-  // Sur GitHub, Google ne peut pas faire tourner l'appli : la page demande l'adresse Apps Script une fois,
-  // la garde sur l'appareil, puis ouvre l'appli. C'est elle qu'on ajoute à l'écran d'accueil pour avoir le logo.
-  function estLanceur() {
+  /* =================== Version plein écran (appli ouverte depuis GitHub Pages) =================== */
+  // Sur GitHub, l'appli tourne ici et parle à une « passerelle » Apps Script. Le lien d'installation
+  // (identifiant~clé) est collé une seule fois ; il reste dans l'adresse pour l'icône de l'écran d'accueil.
+  var API = null, CLE_API = "ma-conso-api";
+  function surGithub() {
     if (window.google && google.script && google.script.run) return false;
     return /github\.io$/i.test(location.hostname) || /[?&]lanceur\b/.test(location.search);
   }
-  function lanceur() {
-    var CLE = "ma-conso-lien", minu = null, app = document.getElementById("app");
+  function lireLienApi(t) {
+    t = String(t || ""); try { t = decodeURIComponent(t); } catch (e) {} t = t.trim().replace(/^.*#/, "");
+    var m = t.match(/([A-Za-z0-9_-]{20,})~([A-Za-z0-9]{20,})/);
+    return m ? { id: m[1], cle: m[2] } : null;
+  }
+  function configApi() {
+    var h = lireLienApi(location.hash.slice(1));
+    if (h) { try { localStorage.setItem(CLE_API, JSON.stringify(h)); } catch (e) {} return h; }
+    try { var o = JSON.parse(localStorage.getItem(CLE_API) || "null"); if (o && o.id && o.cle) { try { history.replaceState(null, "", location.pathname + location.search + "#" + o.id + "~" + o.cle); } catch (e) {} return o; } } catch (e) {}
+    return null;
+  }
+  function oublierApi() { try { localStorage.removeItem(CLE_API); } catch (e) {} try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+  function enModeAppli() { return window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches); }
+  function ecranInstallation(message) {
+    var app = document.getElementById("app");
     document.body.classList.add("lanceur");
-    var idDe = function (t) {
-      t = String(t || ""); try { t = decodeURIComponent(t); } catch (e) {} t = t.trim();
-      var m = t.match(/\/macros\/s\/([A-Za-z0-9_-]{20,})/); if (m) return m[1];
-      return /^[A-Za-z0-9_-]{20,}$/.test(t) ? t : "";
-    };
-    var lire = function () { try { return localStorage.getItem(CLE) || ""; } catch (e) { return ""; } };
-    var garder = function (id) { try { localStorage.setItem(CLE, id); } catch (e) {} };
-    var cible = function (id) { return "https://script.google.com/macros/s/" + id + "/exec"; };
     var tete = '<div class="lc"><div class="lc-icone">⚡</div><h1>Ma consommation électrique</h1>';
-    function demander(erreur) {
-      clearTimeout(minu);
-      app.innerHTML = tete + '<p>Première ouverture sur cet appareil</p><form class="lc-boite" id="lcForm"><p style="margin:0">Colle l’adresse de ton appli Apps Script (elle finit par <b>/exec</b>).</p>' +
-        '<input id="lcLien" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(lire() ? cible(lire()) : "") + '">' +
-        (erreur ? '<p class="lc-err">Ce n’est pas une adresse d’appli Apps Script.</p>' : "") +
-        '<button class="btn plein lc-plein" type="submit">Valider et ouvrir</button><p style="font-size:12.5px;margin:10px 0 0;text-align:center">L’adresse est gardée seulement sur cet appareil.</p></form></div>';
-      document.getElementById("lcForm").onsubmit = function (e) { e.preventDefault(); var id = idDe(document.getElementById("lcLien").value); if (!id) { demander(true); return; } garder(id); ouvrirAppli(id, 0); };
-      if (!erreur) setTimeout(function () { var i = document.getElementById("lcLien"); if (i) i.focus(); }, 300);
-    }
-    function ouvrirAppli(id, delai) {
-      app.innerHTML = tete + '<p id="lcMsg">Ouverture de ton appli…</p><div class="lc-liens" id="lcBoutons"><button class="btn" id="lcEcran">Ajouter à l’écran d’accueil</button><button class="btn" id="lcChanger">Changer d’adresse</button></div></div>';
-      document.getElementById("lcChanger").onclick = function () { demander(false); };
-      document.getElementById("lcEcran").onclick = function () {
-        clearTimeout(minu);
-        document.getElementById("lcMsg").textContent = "Pour mettre l’icône sur ton iPhone :";
-        document.getElementById("lcBoutons").outerHTML = '<div class="lc-boite"><ol><li>Touche le bouton <b>Partager</b> de Safari (le carré avec une flèche).</li><li>Choisis <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</li><li>L’icône ⚡ ouvrira directement ton appli.</li></ol></div>' +
-          '<div class="lc-liens"><a class="btn plein" href="' + cible(id) + '">Ouvrir l’appli maintenant</a></div>';
-      };
-      minu = setTimeout(function () { location.replace(cible(id)); }, delai);
-    }
-    var duLien = idDe(location.hash.slice(1));
-    if (duLien) { garder(duLien); try { history.replaceState(null, "", location.pathname); } catch (e) {} }
-    var id = lire();
-    if (id) ouvrirAppli(id, 1200); else demander(false);
+    app.innerHTML = tete + '<p>' + (message || "Première ouverture sur cet appareil") + '</p><form class="lc-boite" id="lcForm"><p style="margin:0">Colle ton <b>lien d’installation</b> (il ressemble à <b>AKfy…~3f9a…</b>).</p>' +
+      '<input id="lcLien" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AKfycb…~…">' +
+      '<p class="lc-err" id="lcErr" hidden>Ce lien n’est pas complet : il faut les deux parties, séparées par ~.</p>' +
+      '<button class="btn plein lc-plein" type="submit">Valider</button><p style="font-size:12.5px;margin:10px 0 0;text-align:center">À faire une seule fois. Le lien reste sur cet appareil.</p></form></div>';
+    document.getElementById("lcForm").onsubmit = function (e) {
+      e.preventDefault();
+      var c = lireLienApi(document.getElementById("lcLien").value);
+      if (!c) { document.getElementById("lcErr").hidden = false; return; }
+      try { localStorage.setItem(CLE_API, JSON.stringify(c)); } catch (er) {}
+      try { history.replaceState(null, "", location.pathname + location.search + "#" + c.id + "~" + c.cle); } catch (er) {}
+      if (enModeAppli()) { location.reload(); return; }
+      app.innerHTML = tete + '<p>Dernière étape : mets l’appli sur ton écran d’accueil.</p><div class="lc-boite"><ol><li>Touche le bouton <b>Partager</b> de Safari (le carré avec une flèche).</li><li>Choisis <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvre l’appli avec la nouvelle icône ⚡ : elle s’ouvre en plein écran.</li></ol></div>' +
+        '<div class="lc-liens"><button class="btn" id="lcVoir">Voir l’appli ici en attendant</button></div></div>';
+      document.getElementById("lcVoir").onclick = function () { location.reload(); };
+    };
+    setTimeout(function () { var i = document.getElementById("lcLien"); if (i) i.focus(); }, 300);
   }
 
-  /* =================== Démarrage =================== */
+  /* =================== Démarrage =================== */  /* =================== Démarrage =================== */
   async function demarrer() {
-    if (estLanceur()) { lanceur(); return; }
+    if (surGithub()) { API = configApi(); if (!API) { ecranInstallation(); return; } }
     try { var a0 = aujourdhuiS(), t0 = ymd(a0), h0 = new Date().getHours(); document.getElementById("salutDate").innerHTML = '<span class="jsem">' + majuscule(JOURS_LONG[dowOf(a0)]) + " </span>" + t0.d + " " + MOIS[t0.m - 1]; document.getElementById("salutTitre").textContent = h0 >= 18 || h0 < 5 ? "Bonsoir" : "Bonjour"; } catch (e) {}
     etat.anim = true; etat.entree = true;
     if (typeof Chart === "undefined" || typeof JSZip === "undefined") {
@@ -2938,13 +2938,16 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
         if (c && c.r) { CTX = c.ctx || CTX; delete CTX.matin; await chargerTout(JSON.parse(JSON.stringify(c.r)), true); rendre(); affiche = true; }
       } catch (e) { affiche = false; }
       var lent = setTimeout(function () { if (!affiche) { var m = document.getElementById("sqMsg"); if (m) m.textContent = "Google met un peu de temps à répondre… Si rien ne s’affiche d’ici quelques secondes, recharge la page."; } }, 8000);
-      var pCtx = stock.appel("getContexte", surMobile() ? "tel" : "pc").catch(function () { return { role: "proprietaire" }; });
+      var pCtx = stock.appel("getContexte", surMobile() ? "tel" : "pc").catch(function (e) { if (e && e.api) throw e; return { role: "proprietaire" }; });
       var pDon = stock.charger(), ecrAvant = ecrituresTotal;
+      pDon.catch(function () {});   // l’erreur éventuelle est traitée plus bas
       try { CTX = await pCtx; var y = window.scrollY; var fraiches = await pDon;
         // si tu as modifié quelque chose pendant le chargement, on relit le Drive après tes enregistrements (sinon l'ancienne version écraserait l'écran)
         if (ecrituresTotal !== ecrAvant) await chargerTout(); else await chargerTout(fraiches); try { localStorage.setItem(CACHE, JSON.stringify({ r: await pDon, ctx: CTX })); } catch (e) {}
         if (!document.querySelector(".panneau.ouvert")) { rendre(); if (affiche) window.scrollTo(0, y); } }
-      catch (e) { if (!affiche) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); rendre(); } else toast("Connexion à Google impossible, données affichées hors ligne"); }
+      catch (e) {
+        if (e && e.api && /Lien non valide|non activée/.test(e.message)) { clearTimeout(lent); oublierApi(); ecranInstallation("Ce lien ne fonctionne plus : colle ton nouveau lien d’installation."); return; }
+        if (!affiche) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); rendre(); } else toast("Connexion à Google impossible, données affichées hors ligne"); }
       clearTimeout(lent);
     } else {
       try { await chargerTout(); } catch (e) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); }
