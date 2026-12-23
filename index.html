@@ -988,10 +988,17 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
   async function initStock() {
     if (API) {
       var urlApi = "https://script.google.com/macros/s/" + API.id + "/exec";
-      var appelApi = function (fn, arg) {
+      var appelApi1 = function (fn, arg) {
         return fetch(urlApi, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: fn, arg: arg === undefined ? null : arg, cle: API.cle }) })
           .then(function (r) { return r.json(); })
           .then(function (o) { if (!o.ok) { var er = new Error(o.err || "Erreur"); er.api = true; throw er; } return o.r; });
+      };
+      // Google répond parfois mal au premier appel (démarrage, serveur occupé) : on réessaie une fois avant d'abandonner
+      var appelApi = function (fn, arg) {
+        return appelApi1(fn, arg).catch(function (e) {
+          if (e && e.api && /Lien non valide|lecture seule|indisponible/.test(e.message)) throw e;
+          return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return appelApi1(fn, arg); });
+        });
       };
       stock = {
         type: "drive", api: true, appel: appelApi,
@@ -2660,6 +2667,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     }
     html += '<div class="bloc l12"><h3>Mes données</h3><p class="note">' + Object.keys(S.jours).length + ' jours de relevés, ' + S.factures.length + ' factures et ' + S.remb.length + ' remboursements pour ce logement, ' +
       ({ db: "sauvegardés dans ton compte, visibles par toi seul.", drive: "sauvegardés dans ton Google Drive (fichier « conso-electrique-donnees.json »)." }[stock.type] || "sauvegardés dans ce navigateur uniquement.") + '</p>' +
+      (erreurChargement ? '<p class="note">Dernier problème de connexion : ' + esc(erreurChargement) + '</p>' : "") +
       '<button class="btn lien danger edit" id="toutSuppr">Supprimer tous les relevés de ce logement</button></div></div>';
     apres.profil = function () {
       var ao = document.getElementById("apiOublier");
@@ -2910,7 +2918,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
   /* =================== Version plein écran (appli ouverte depuis GitHub Pages) =================== */
   // Sur GitHub, l'appli tourne ici et parle à une « passerelle » Apps Script. Le lien d'installation
   // (identifiant~clé) est collé une seule fois ; il reste dans l'adresse pour l'icône de l'écran d'accueil.
-  var API = null, CLE_API = "ma-conso-api";
+  var API = null, CLE_API = "ma-conso-api", erreurChargement = "";
   function surGithub() {
     if (window.google && google.script && google.script.run) return false;
     return /github\.io$/i.test(location.hostname) || /[?&]lanceur\b/.test(location.search);
@@ -3000,7 +3008,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
           document.getElementById("lcLien2").onclick = function () { oublierApi(); ecranInstallation(); };
           return;
         }
-        if (!affiche) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); rendre(); } else toast("Connexion à Google impossible, données affichées hors ligne"); }
+        if (!affiche) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); rendre(); } else { toast("Connexion à Google impossible, données affichées hors ligne"); console.warn("Chargement impossible :", e); erreurChargement = String(e && e.message || e); } }
       clearTimeout(lent);
     } else {
       try { await chargerTout(); } catch (e) { LOG = { liste: [{ id: "L1", nom: "Mon logement" }], actif: "L1" }; S.L = {}; S.lid = null; activer("L1"); }
