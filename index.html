@@ -2702,7 +2702,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
         var ok = await sauver("reglages"); if (S.factures.length) await sauver("factures"); if (S.remb.length) await sauver("remb");
         if (ok) { await coche(this); await fermerFichesDoucement(); toast("Profil enregistré"); } rendre();
       };
-      if (!drive) return;
+      if (!drive || CTX.api) return;   // en plein écran, ces réglages ne sont pas affichés
       var occupe = function (b, txt) { b.disabled = true; b.dataset.t = b.textContent; b.textContent = txt; return function () { b.disabled = false; b.textContent = b.dataset.t; }; };
       var dests = function () { return Array.prototype.map.call(document.querySelectorAll("[data-dest]:checked"), function (c) { return c.dataset.dest; }); };
       var bOn = document.getElementById("resOn");
@@ -2990,7 +2990,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       try { CTX = await pCtx; var y = window.scrollY; var fraiches = await pDon;
         // si tu as modifié quelque chose pendant le chargement, on relit le Drive après tes enregistrements (sinon l'ancienne version écraserait l'écran)
         if (ecrituresTotal !== ecrAvant) await chargerTout(); else await chargerTout(fraiches); try { localStorage.setItem(CACHE, JSON.stringify({ r: await pDon, ctx: CTX })); } catch (e) {}
-        if (!document.querySelector(".panneau.ouvert")) { rendre(); if (affiche) window.scrollTo(0, y); } }
+        if (!document.querySelector(".panneau.ouvert")) { try { rendre(); } catch (er) { console.error(er); } if (affiche) window.scrollTo(0, y); } }
       catch (e) {
         if (e && e.api && /Lien non valide|non activée/.test(e.message)) { clearTimeout(lent); oublierApi(); ecranInstallation("Ce lien ne fonctionne plus : colle ton nouveau lien d’installation."); return; }
         if (stock.api && !affiche) {
