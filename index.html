@@ -1396,6 +1396,21 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
     pu.innerHTML = '<i></i><span class="puce-txt">' + quand + ' </span><b>' + (unite() === "kWh" ? kwh(der.kwh) : euro(der.eTot)) + '</b><span class="puce-txt"> · ' + v[1] + '</span>';
     bienvenueMatin({ quand: quand, val: unite() === "kWh" ? der.kwh : der.eTot, fmt: unite() === "kWh" ? kwh : euro, sous: (unite() === "kWh" ? euro(der.eTot) : kwh(der.kwh)) + " · " + v[1], c: v[0] });
   }
+  /* Réveil : l'iPhone garde souvent l'appli endormie au lieu de la relancer. Au retour, si on a changé de jour
+     ou si elle dormait depuis plus de 2 h, on recharge les données et on redemande l'animation du matin. */
+  (function () {
+    var cache = 0, jourOuvert = isoDe(aujourdhuiS());
+    document.addEventListener("visibilitychange", async function () {
+      if (document.hidden) { cache = Date.now(); return; }
+      if (!cache || !stock || stock.type !== "drive" || document.querySelector(".panneau.ouvert")) return;
+      var nouveauJour = isoDe(aujourdhuiS()) !== jourOuvert;
+      if (!nouveauJour && Date.now() - cache < 2 * 3600000) return;
+      jourOuvert = isoDe(aujourdhuiS()); cache = 0;
+      try { var c = await stock.appel("getContexte", surMobile() ? "tel" : "pc"); if (c) { c.cles = c.cles || CTX.cles; CTX = c; } } catch (e) {}
+      bienvenueMatin.fait = false; majBoutonPaie.fait = false;
+      actualiser(true);
+    });
+  })();
   /* =================== Bienvenue du matin (une fois par jour ; toucher le ⚡ la rejoue) =================== */
   document.addEventListener("click", function (e) {
     if (e.target.closest && e.target.closest(".salut .av") && bienvenueMatin.dernier) bienvenueMatin(bienvenueMatin.dernier, true);
@@ -1586,7 +1601,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
       tirer.classList.remove("charge", "pret", "vu"); place(-60); enCours = false;
     });
   })();
-  async function actualiser() {
+  async function actualiser(silencieux) {
     try {
       if (stock.type === "drive") {
         var auj = aujourdhuiS(), j = S.jours[auj - 1], aHier = j && (j.c || j.k != null), deja = "";
@@ -1598,7 +1613,7 @@ html.calme *,html.calme *::before,html.calme *::after{transition:none!important;
         if (!lecture()) { try { await stock.appel("majMeteo"); } catch (e) {} }
         await chargerTout();
       }
-      etat.anim = true; rendre(); toast("Données à jour");
+      etat.anim = true; rendre(); if (!silencieux) toast("Données à jour");
     } catch (e) { toast("Actualisation impossible, réessaie dans un instant"); }
   }
   var apres = {};
